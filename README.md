@@ -1,6 +1,6 @@
 # IoT Dashboard – Node.js + React Native
 
-A phone app and a Node.js server for monitoring and controlling our hardware projects:
+A phone app and a Node.js server for monitoring and controlling my hardware projects:
 
 - **Solar tracker** ([dual-axis-solar-tracker](https://github.com/hussainzia/dual-axis-solar-tracker)): live panel voltage, servo angles, the four light sensors and a voltage chart
 - **Robot car** ([arduino-robot-car-projects](https://github.com/hussainzia/arduino-robot-car-projects)): drive it from the phone with hold-to-move buttons, set speed and mode, and see battery and obstacle distance
