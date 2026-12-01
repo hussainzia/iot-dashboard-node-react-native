@@ -117,11 +117,9 @@ app/                   React Native app (Expo SDK 58)
 clients/               device clients (Raspberry Pi robot)
 ```
 
-## Team
+## Author
 
-| Member | Responsibility |
-|--------|----------------|
-| Hussain Zia | Project lead, design, documentation, technical coordination, soldering |
+**Hussain Zia** ([@hussainzia](https://github.com/hussainzia))
 
 ## Acknowledgements
 
