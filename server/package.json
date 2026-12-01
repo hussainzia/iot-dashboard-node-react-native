@@ -1,0 +1,24 @@
+{
+  "name": "iot-dashboard-server",
+  "version": "1.0.0",
+  "description": "Node.js backend for the IoT dashboard: REST + WebSocket API for the solar tracker and robot car",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "simulate": "node src/simulator.js",
+    "bridge": "node src/serial-bridge.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0",
+    "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "@serialport/parser-readline": "^13.0.0",
+    "serialport": "^13.0.0"
+  }
+}
