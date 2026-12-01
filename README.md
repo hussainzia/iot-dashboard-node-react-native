@@ -121,7 +121,12 @@ clients/               device clients (Raspberry Pi robot)
 
 | Member | Responsibility |
 |--------|----------------|
-| Hussain Zia | Project lead, app design, documentation |
+| Hussain Zia | Project lead, design, documentation, technical coordination, soldering |
+
+## Acknowledgements
+
+- The app was created from Expo's blank template (MIT); the default app icons in `app/assets` come from it. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- The code and documentation were developed with the help of Claude, an AI assistant by Anthropic. Commits are marked as co-authored.
 
 ## License
 
