@@ -7,3 +7,8 @@ web-build/
 .env
 .DS_Store
 Thumbs.db
+
+# Secrets: never commit
+secrets.h
+*.pem
+*.key

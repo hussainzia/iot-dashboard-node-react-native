@@ -1,8 +1,18 @@
 // Express REST API + WebSocket live updates.
 import http from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { DeviceStore } from './store.js';
+
+// Compare keys in constant time so the key can't be guessed from response timing.
+export function keyMatches(given, expected) {
+  if (!expected) return true;
+  if (typeof given !== 'string') return false;
+  const a = createHash('sha256').update(given).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
 
 export function createServer({ apiKey = process.env.API_KEY || '', store = new DeviceStore() } = {}) {
   const app = express();
@@ -19,7 +29,7 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
 
   // Optional shared key: devices and the app send it in the X-API-Key header.
   const auth = (req, res, next) => {
-    if (!apiKey || req.get('x-api-key') === apiKey) return next();
+    if (keyMatches(req.get('x-api-key'), apiKey)) return next();
     res.status(401).json({ error: 'missing or wrong X-API-Key' });
   };
 
@@ -70,7 +80,7 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
 
   wss.on('connection', (ws, req) => {
     const key = new URL(req.url, 'http://x').searchParams.get('key');
-    if (apiKey && key !== apiKey) return ws.close(4001, 'unauthorised');
+    if (!keyMatches(key, apiKey)) return ws.close(4001, 'unauthorised');
     ws.send(JSON.stringify({ type: 'snapshot', devices: store.list() }));
   });
 
