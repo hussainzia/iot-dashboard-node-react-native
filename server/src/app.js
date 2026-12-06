@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { DeviceStore } from './store.js';
+import { Metrics } from './metrics.js';
 
 // Compare keys in constant time so the key can't be guessed from response timing.
 export function keyMatches(given, expected) {
@@ -14,8 +15,19 @@ export function keyMatches(given, expected) {
   return timingSafeEqual(a, b);
 }
 
-export function createServer({ apiKey = process.env.API_KEY || '', store = new DeviceStore() } = {}) {
+export function createServer({ apiKey = process.env.API_KEY || '', store = new DeviceStore(), metrics = new Metrics() } = {}) {
   const app = express();
+  app.disable('x-powered-by');
+
+  // Count every request and time it, labelled by route pattern (not raw URL, so ids don't explode the label set).
+  app.use((req, res, next) => {
+    const start = process.hrtime.bigint();
+    res.on('finish', () => {
+      const route = req.route ? (req.baseUrl || '') + req.route.path : 'unmatched';
+      metrics.observeRequest(req.method, route, res.statusCode, Number(process.hrtime.bigint() - start) / 1e9);
+    });
+    next();
+  });
   app.use(express.json({ limit: '16kb' }));
 
   // Allow the Expo web build / other origins during development.
@@ -28,8 +40,11 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
   });
 
   // Optional shared key: devices and the app send it in the X-API-Key header.
+  // Accepts "X-API-Key: <key>" or "Authorization: Bearer <key>" (what Prometheus sends).
   const auth = (req, res, next) => {
-    if (keyMatches(req.get('x-api-key'), apiKey)) return next();
+    const bearer = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    if (keyMatches(req.get('x-api-key') || bearer, apiKey)) return next();
+    metrics.inc('iot_auth_failures_total', 'Requests rejected for a missing or wrong API key.');
     res.status(401).json({ error: 'missing or wrong X-API-Key' });
   };
 
@@ -37,6 +52,8 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
   app.param('id', (req, res, next, id) => (idOk(id) ? next() : res.status(400).json({ error: 'invalid device id' })));
 
   app.get('/api/health', (req, res) => res.json({ ok: true, devices: store.devices.size, uptime: process.uptime() }));
+
+  app.get('/api/metrics', auth, (req, res) => res.type('text/plain; version=0.0.4').send(metrics.render()));
 
   app.get('/api/devices', auth, (req, res) => res.json(store.list()));
 
@@ -76,7 +93,14 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
 
   // ---------- WebSocket: live pushes to the app ----------
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+
+  const online = () => store.list().filter((d) => d.online).length;
+  metrics.gauge('iot_devices', 'Devices known to the server.', () => store.devices.size);
+  metrics.gauge('iot_devices_online', 'Devices that reported in the last 10 s.', online);
+  metrics.gauge('iot_websocket_clients', 'Connected app clients.', () => wss.clients.size);
+  metrics.gauge('iot_process_uptime_seconds', 'Server uptime.', () => process.uptime());
+  metrics.gauge('iot_process_resident_memory_bytes', 'Memory used by the server.', () => process.memoryUsage().rss);
 
   wss.on('connection', (ws, req) => {
     const key = new URL(req.url, 'http://x').searchParams.get('key');
@@ -97,5 +121,5 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
   ticker.unref();
   server.on('close', () => clearInterval(ticker));
 
-  return { app, server, wss, store };
+  return { app, server, wss, store, metrics };
 }
