@@ -20,7 +20,9 @@ export class DeviceStore extends EventEmitter {
     this.devices = new Map();
   }
 
-  #ensure(id, type = 'generic', name) {
+  // A missing type never changes an existing device: otherwise a reading without "type" would turn a
+  // robot-car into "generic", which accepts any command.
+  #ensure(id, type, name) {
     let d = this.devices.get(id);
     if (!d) {
       d = { id, type: DEVICE_TYPES.has(type) ? type : 'generic', name: name || id, lastSeen: 0, history: [], queue: [] };

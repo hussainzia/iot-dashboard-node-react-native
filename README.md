@@ -85,15 +85,51 @@ curl -X POST http://SERVER:4000/api/devices/greenhouse/telemetry \
 | POST | `/api/devices/:id/telemetry` | Device sends `{ type, name, data: { … } }` |
 | POST | `/api/devices/:id/commands` | App sends `{ command, args }` |
 | GET | `/api/devices/:id/commands/next` | Device collects its pending commands |
+| GET | `/api/metrics` | Prometheus metrics (requests, latency, devices online, memory) |
 | WS | `/ws` | Live messages: `snapshot`, `telemetry`, `device`, `devices`, `command` |
 
 Device types and their commands: `robot-car` (forward, backward, left, right, stop, speed, mode), `solar-tracker` (auto, park) and `generic` (any command). Set `API_KEY=…` when starting the server to require an `X-API-Key` header (the app has a field for it). Keep this server on your local network; it is not meant to be exposed to the internet.
+
+## Running it safely
+
+| Setting | What it does |
+|---------|--------------|
+| `API_KEY=<long random string>` | Requires the key on every request. Without it, anyone on your WiFi can send commands, and the server prints a warning. Generate one with `openssl rand -hex 24`. |
+| `HOST=127.0.0.1` | Only this computer can connect. The default `0.0.0.0` lets phones on your WiFi connect. |
+| `DATA_FILE=./data/devices.json` | Saves devices, history and pending commands every 30 s and on shutdown, then restores them on start. |
+| `SAVE_EVERY_S=30` | How often to save. |
+
+### Monitoring
+`GET /api/metrics` returns Prometheus metrics. If `API_KEY` is set, Prometheus sends it like this:
+
+```yaml
+scrape_configs:
+  - job_name: iot-dashboard
+    metrics_path: /api/metrics
+    authorization: { credentials: "<your API_KEY>" }
+    static_configs: [{ targets: ["192.168.1.10:4000"] }]
+```
+
+Useful alerts: `iot_devices_online < iot_devices` (a device went quiet), a high rate of `iot_auth_failures_total` (someone guessing keys), and `iot_snapshot_failures_total > 0` (saving is failing).
+
+### Backups and recovery
+- Saves are crash-safe. The server writes a temp file and then renames it, and the previous good copy is kept as `devices.json.bak`. If the main file is damaged, the server loads the `.bak` file on start.
+- To back up, copy `devices.json` somewhere else (for example with a daily cron job). To restore, stop the server, put the file back and start it again.
+- Without `DATA_FILE` everything is in memory and is lost on restart. Devices re-register when they next send data, so only history is lost.
+
+### Load testing
+```bash
+cd server
+npm start                                   # in one terminal
+npm run loadtest -- --devices 50 --seconds 30 --key "$API_KEY"
+```
+This simulates many devices sending readings while apps read the list. It fails if more than 1% of requests error or the 95th-percentile latency is above 200 ms. In testing on a small cloud machine: about 7,700 requests/s with 50 devices, p95 16 ms, no errors. CI runs a 30-second version on every pull request.
 
 ## Tests
 
 | Command | Covers |
 |---------|--------|
-| `cd server && npm test` | REST API, validation, command queue, WebSocket push, API key, history limit, offline detection, serial-line parser, simulators (9 tests) |
+| `cd server && npm test` | REST API, validation, command queue, WebSocket push, API key, history limit, offline detection, serial-line parser, simulators, metrics, Bearer auth, save/restore with damaged-file fallback, device-type protection, load test (15 tests) |
 | `cd app && npm test` | URL handling, live-update merging, chart scaling, helpers (4 tests) |
 | `python3 clients/test/test_pi_robot_client.py` | Robot client: commands, speed limits, timeout stop, obstacle stop |
 
