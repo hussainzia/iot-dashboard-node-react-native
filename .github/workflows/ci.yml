@@ -1,0 +1,35 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Server tests
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+      - name: App logic tests
+        working-directory: app
+        run: node --test test/logic.test.mjs
+      - name: Pi client tests
+        run: python3 clients/test/test_pi_robot_client.py
+      - name: Load test (30 s, 50 devices)
+        working-directory: server
+        run: |
+          API_KEY=ci-key HOST=127.0.0.1 node src/index.js &
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:4000/api/health && break; sleep 0.5; done
+          node scripts/loadtest.js --key ci-key --devices 50 --readers 10 --seconds 30 --max-p95-ms 250

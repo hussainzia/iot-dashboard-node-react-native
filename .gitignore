@@ -7,3 +7,12 @@ web-build/
 .env
 .DS_Store
 Thumbs.db
+
+# Secrets: never commit
+secrets.h
+*.pem
+*.key
+
+# Saved device data (DATA_FILE)
+server/data/
+*.json.tmp-*
