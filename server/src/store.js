@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 export const ONLINE_MS = 10_000;      // a device is "online" if it reported in the last 10 s
 export const HISTORY = 500;           // telemetry points kept per device
 export const MAX_QUEUE = 20;          // pending commands kept per device
+export const ROBOT_COMMAND_TTL_MS = 1500;   // a robot command older than this is dropped, never delivered
 
 const DEVICE_TYPES = new Set(['solar-tracker', 'robot-car', 'generic']);
 
@@ -34,7 +35,17 @@ export class DeviceStore extends EventEmitter {
     return d;
   }
 
+  // An old command must not move a robot that has just reconnected. "stop" is always safe, so it never expires.
+  #dropExpired(d) {
+    if (d.type !== 'robot-car') return;
+    d.queue = d.queue.filter((c) => {
+      const age = this.now() - c.t;
+      return c.command === 'stop' || (age >= 0 && age <= ROBOT_COMMAND_TTL_MS);
+    });
+  }
+
   summary(d) {
+    this.#dropExpired(d);
     const latest = d.history.at(-1) ?? null;
     return {
       id: d.id,
@@ -106,6 +117,7 @@ export class DeviceStore extends EventEmitter {
     const d = this.devices.get(id);
     if (!d) return [];
     d.lastSeen = this.now();
+    this.#dropExpired(d);
     const out = d.queue;
     d.queue = [];
     return out;

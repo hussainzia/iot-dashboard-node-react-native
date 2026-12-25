@@ -65,7 +65,21 @@ npm run bridge -- /dev/ttyUSB0      # Windows: npm run bridge -- COM5
 SERVER=http://192.168.1.20:4000 python3 pi_robot_client.py
 ```
 
-It drives the motors from the app's commands and reports state and ultrasonic distance. For safety, it stops if no movement command arrives for 1 s and refuses to drive forward when something is closer than 15 cm.
+It drives the motors from the app's commands and reports state and ultrasonic distance.
+
+| Mode | What the car does |
+|------|-------------------|
+| manual | Drives while you hold a button |
+| follow | Drives towards something 15–40 cm ahead and waits otherwise |
+| avoid | Drives forward, and backs up and turns when something is closer than 25 cm |
+
+STOP or any direction button returns to manual. Follow and avoid need the distance sensor, which only looks forward.
+
+For safety:
+- The motor loop runs separately from the network, so a frozen server cannot delay a stop.
+- The car stops if a held button goes quiet for 1 s, or in follow and avoid if the server goes quiet for 1 s.
+- It refuses to drive forward when something is closer than 15 cm.
+- The server drops robot commands older than 1.5 s, so an old command cannot move a car that reconnects. `stop` never expires.
 
 **Any other device (ESP32, Arduino with Wi-Fi, Python script):** send readings with one HTTP request:
 
@@ -95,6 +109,7 @@ Device types and their commands: `robot-car` (forward, backward, left, right, st
 | Setting | What it does |
 |---------|--------------|
 | `API_KEY=<long random string>` | Requires the key on every request. Without it, anyone on your WiFi can send commands, and the server prints a warning. Generate one with `openssl rand -hex 24`. |
+| `ALLOWED_ORIGINS=https://a.example,https://b.example` | Web pages that may use the server from a browser. Pages on this computer, and on the same local address as the server, are always allowed. Other websites are refused. Phone apps and devices are not affected. |
 | `HOST=127.0.0.1` | Only this computer can connect. The default `0.0.0.0` lets phones on your WiFi connect. |
 | `DATA_FILE=./data/devices.json` | Saves devices, history and pending commands every 30 s and on shutdown, then restores them on start. |
 | `SAVE_EVERY_S=30` | How often to save. |
@@ -129,9 +144,9 @@ This simulates many devices sending readings while apps read the list. It fails 
 
 | Command | Covers |
 |---------|--------|
-| `cd server && npm test` | REST API, validation, command queue, WebSocket push, API key, history limit, offline detection, serial-line parser, simulators, metrics, Bearer auth, save/restore with damaged-file fallback, device-type protection, load test (15 tests) |
+| `cd server && npm test` | REST API, validation, command queue, WebSocket push, API key, history limit, offline detection, serial-line parser, simulators, metrics, Bearer auth, save/restore with damaged-file fallback, device-type protection, load test, expired robot commands, web page origins (19 tests) |
 | `cd app && npm test` | URL handling, live-update merging, chart scaling, helpers (4 tests) |
-| `python3 clients/test/test_pi_robot_client.py` | Robot client: commands, speed limits, timeout stop, obstacle stop |
+| `python3 clients/test/test_pi_robot_client.py` | Robot client: commands, speed limits, follow and avoid modes, bad input, timeout stop, obstacle stop, stop with a frozen server |
 
 The app was also bundled for Android and web with `npx expo export`. The web build was then run against the live server and simulator: it showed both devices, the solar data and chart, sent a robot speed command and received the result. It has not been run on a physical phone yet.
 
