@@ -1,5 +1,6 @@
 // Express REST API + WebSocket live updates.
 import http from 'node:http';
+import net from 'node:net';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { WebSocketServer } from 'ws';
@@ -15,7 +16,26 @@ export function keyMatches(given, expected) {
   return timingSafeEqual(a, b);
 }
 
-export function createServer({ apiKey = process.env.API_KEY || '', store = new DeviceStore(), metrics = new Metrics() } = {}) {
+const hostOf = (text) => { try { return new URL(text).hostname; } catch { return null; } };
+
+// Browsers send an Origin header that says which web page made the request. Only trusted pages may use
+// this server, otherwise any website open on the same network could drive the robot.
+// Trusted: this computer, a page on the same local host as the server (the Expo web build), and
+// anything listed in ALLOWED_ORIGINS. Apps and devices that are not browsers send no Origin.
+export function originAllowed(origin, host, extra = []) {
+  if (origin === undefined) return true;
+  if (extra.includes(origin)) return true;
+  const from = hostOf(origin);
+  if (!from) return false;
+  if (from === 'localhost' || from === '127.0.0.1' || from === '[::1]') return true;
+  // Only IP addresses and .local names: a public name could be pointed at this server (DNS rebinding).
+  const local = net.isIP(from.replace(/^\[|\]$/g, '')) !== 0 || from.endsWith('.local');
+  return local && from === hostOf(`http://${host}`);
+}
+
+const envOrigins = () => (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+export function createServer({ apiKey = process.env.API_KEY || '', allowedOrigins = envOrigins(), store = new DeviceStore(), metrics = new Metrics() } = {}) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -28,16 +48,21 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
     });
     next();
   });
-  app.use(express.json({ limit: '16kb' }));
-
-  // Allow the Expo web build / other origins during development.
+  // Check the origin before reading the body.
   app.use((req, res, next) => {
-    res.set('Access-Control-Allow-Origin', '*');
+    res.vary('Origin');
+    const origin = req.get('origin');
+    if (!originAllowed(origin, req.get('host'), allowedOrigins)) {
+      metrics.inc('iot_origin_rejections_total', 'Requests rejected because they came from an untrusted web page.');
+      return res.status(403).json({ error: 'this web page is not allowed; add its address to ALLOWED_ORIGINS' });
+    }
+    if (origin) res.set('Access-Control-Allow-Origin', origin);
     res.set('Access-Control-Allow-Headers', 'Content-Type, X-API-Key');
     res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
+  app.use(express.json({ limit: '16kb' }));
 
   // Optional shared key: devices and the app send it in the X-API-Key header.
   // Accepts "X-API-Key: <key>" or "Authorization: Bearer <key>" (what Prometheus sends).
@@ -103,6 +128,7 @@ export function createServer({ apiKey = process.env.API_KEY || '', store = new D
   metrics.gauge('iot_process_resident_memory_bytes', 'Memory used by the server.', () => process.memoryUsage().rss);
 
   wss.on('connection', (ws, req) => {
+    if (!originAllowed(req.headers.origin, req.headers.host, allowedOrigins)) return ws.close(4003, 'origin not allowed');
     const key = new URL(req.url, 'http://x').searchParams.get('key');
     if (!keyMatches(key, apiKey)) return ws.close(4001, 'unauthorised');
     ws.send(JSON.stringify({ type: 'snapshot', devices: store.list() }));
